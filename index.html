@@ -154,6 +154,15 @@ details.ex[open]>summary{border-bottom:1px solid #E7EDF5;}
            color:#204F9C;font-size:.72rem;font-weight:700;display:flex;align-items:center;justify-content:center;}
 .lv .seq b{font-size:.82rem;color:var(--ink);}
 
+/* 被同組別人佔用的格子 */
+input.taken,textarea.taken{background:#F2F4F7;color:#8A94A0;border-color:#D7DCE3;cursor:not-allowed;}
+.chk input.taken{opacity:.45;}
+.who{font-size:.76rem;color:var(--warn);background:var(--warn-soft);border:1px solid #EEDCBE;
+     border-radius:5px;padding:2px 8px;margin-top:4px;display:inline-block;}
+#peers{font-size:.8rem;color:var(--ink-soft);}
+.dlBox{margin-top:12px;padding:12px;background:var(--ok-soft);border:1px solid #CDE6DC;border-radius:8px;text-align:center;}
+.dlBox a{display:inline-block;text-decoration:none;}
+
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;}
 .chip{background:var(--main-soft);color:#204F9C;border:1px solid #CFE0F7;border-radius:14px;padding:3px 11px;font-size:.8rem;}
 
@@ -259,6 +268,7 @@ details.ex[open]>summary{border-bottom:1px solid #E7EDF5;}
 
     <div class="card">
       <div id="msg" class="notice err"></div>
+      <div id="peers" style="text-align:right;margin:-6px 0 10px;"></div>
 
       <!-- 第一關 -->
       <div class="stage show" id="s1">
@@ -469,13 +479,32 @@ details.ex[open]>summary{border-bottom:1px solid #E7EDF5;}
 const GAS_URL = 'https://script.google.com/macros/s/AKfycbxzG3AzIFybLML0Bx3lUMDihXbFBE_Kj-BsYUhFe-swJ-p6PibRF8jKlxhY4v2HebRU/exec';
 
 /* ---------- 全域狀態 ---------- */
-let CFG = null, GROUP = '', GNAME = '', TOKEN = '', LOCK_ON = true;
+let CFG = null, GROUP = '', GNAME = '', TOKEN = '', LOCK_ON = true, LABEL = '';
 let step = 1;
 const TOTAL = 5;
 let levels = [];            // [{name, story, kw, form, task, prop}]
-let dirty = false, saving = false;
 
 const FIELDS = ['TITLE','ISSUE','DILEMMA','S1','S2','S3','C1','C2','T1','T2','T3','S6','CHK1','CHK2','FB','V1','V4'];
+const LVKEYS = ['name','story','kw','form','task','prop'];
+
+/* ---------- 一格一鎖的協作狀態 ----------
+   HOLD：我現在握著哪幾格
+   LOCKS：全組的鎖，sync 回來的
+   PENDING：改好還沒送出去的格子
+   SINCE：上次同步的伺服器時間，用來只拉回新的變動           */
+const HOLD = new Set();
+let LOCKS = {}, PEERS = [];
+const PENDING = new Map();
+let SINCE = 0, syncing = false, saveTimer = null, syncTimer = null;
+
+/* 裝置識別：同一台平板重新整理後要認得出是自己，才不會被自己的舊鎖卡住 */
+const DEVICE = (function(){
+  try{
+    let d = sessionStorage.getItem('mz_dev');
+    if(!d){ d = 'd' + Math.random().toString(36).slice(2,10) + Date.now().toString(36); sessionStorage.setItem('mz_dev', d); }
+    return d;
+  }catch(e){ return 'd' + Math.random().toString(36).slice(2,10) + Date.now().toString(36); }
+})();
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s)
@@ -498,8 +527,10 @@ function note(boxId, text, type){
   const b = $(boxId);
   b.className = 'notice ' + (type || 'err') + ' show';
   b.textContent = text;
+  // 訊息框在卡片最上面，使用者可能捲在最下面看不到，所以捲過去
+  try{ b.scrollIntoView({block:'center', behavior:'smooth'}); }catch(e){ b.scrollIntoView(); }
   clearTimeout(b._t);
-  b._t = setTimeout(()=>b.classList.remove('show'), 4500);
+  b._t = setTimeout(()=>b.classList.remove('show'), 6000);
 }
 function saveFlash(text){
   const s = $('saveState');
@@ -550,18 +581,27 @@ $('btnLogin').addEventListener('click', async ()=>{
   const g = $('gSel').value, p = $('gPass').value.trim();
   if(!g){ note('loginMsg','請先選擇組別。'); return; }
   if(!p){ note('loginMsg','請輸入進入代碼。'); return; }
-  const r = await api({action:'login', group:g, pass:p});
+  const r = await api({action:'login', group:g, pass:p, device:DEVICE});
   if(!r.ok){ note('loginMsg', r.msg); return; }
   GROUP = r.group; GNAME = r.name; TOKEN = r.token;
+  LABEL = r.label || '甲'; SINCE = r.now || 0;
+  LOCKS = {}; (r.locks||[]).forEach(l=>LOCKS[l.code] = {device:l.device, label:l.label});
+  PEERS = r.peers || [];
   fillAnswers(r.answers || {});
   $('loginView').style.display='none';
   $('mainView').style.display='block';
-  $('whoami').textContent = GNAME + '　進度自動儲存';
+  $('whoami').textContent = GNAME + '　你是「' + LABEL + '」　邊打邊存';
   gotoStep(1);
+  paintLocks();
+  startSync();
 });
 
 $('btnLogout').addEventListener('click', async ()=>{
-  await flush();
+  clearTimeout(saveTimer); await pushSave();
+  stopSync();
+  const held = [...HOLD];
+  if(held.length){ try{ await api({action:'unlock', group:GROUP, token:TOKEN, codes:held, device:DEVICE}); }catch(e){} }
+  HOLD.clear(); LOCKS = {}; PEERS = [];
   GROUP=''; TOKEN=''; levels=[];
   $('mainView').style.display='none';
   $('loginView').style.display='block';
@@ -581,47 +621,207 @@ function backFromTeacher(){
 /* ============================================================
    讀取與寫入作答
    ============================================================ */
+function blankLevel(){ return {name:'', story:'', kw:'', form:'', task:'', prop:''}; }
+
 function fillAnswers(a){
   FIELDS.forEach(code=>{
     const el = $('f_'+code); if(!el) return;
-    if(el.type==='checkbox') el.checked = String(a[code]) === '是';
-    else el.value = a[code] || '';
+    el.setAttribute('data-code', code);
+    setVal(el, a[code]);
   });
-  try{ levels = JSON.parse(a['LEVELS'] || '[]'); }catch(e){ levels = []; }
-  if(!Array.isArray(levels) || !levels.length){
-    const n = (CFG && CFG.defaultLevels) || 3;
-    levels = []; for(let i=0;i<n;i++) levels.push(blankLevel());
+
+  // 關卡：新格式是一格一列（LV0_name…）。舊的 LEVELS 整包 JSON 也讀得進來。
+  const n = Math.max(0, Number(a['LVN']) || 0);
+  levels = [];
+  if(n){
+    for(let i=0;i<n;i++){
+      const L = blankLevel();
+      LVKEYS.forEach(k => L[k] = a['LV'+i+'_'+k] || '');
+      levels.push(L);
+    }
+  }else if(a['LEVELS']){
+    try{ levels = (JSON.parse(a['LEVELS']) || []).map(L => Object.assign(blankLevel(), L)); }catch(e){ levels = []; }
   }
-  levels = levels.map(L => Object.assign(blankLevel(), L));   // 補齊舊資料缺少的欄位
+  if(!levels.length){
+    const d = (CFG && CFG.defaultLevels) || 3;
+    for(let i=0;i<d;i++) levels.push(blankLevel());
+  }
 }
 
-function blankLevel(){ return {name:'', story:'', kw:'', form:'', task:'', prop:''}; }
+function setVal(el, v){
+  if(el.type==='checkbox') el.checked = String(v) === '是';
+  else el.value = (v == null ? '' : v);
+}
+function getVal(el){
+  return el.type==='checkbox' ? (el.checked ? '是' : '否') : el.value;
+}
+function elByCode(code){ return document.querySelector('[data-code="'+code+'"]'); }
 
-function collect(){
+/* ---------- 排隊送出：改哪一格就只送哪一格 ---------- */
+function queue(code, value){
+  PENDING.set(code, value);
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(pushSave, 2500);     // 停下來 2.5 秒就存，閃退最多掉這幾秒
+}
+
+async function pushSave(){
+  if(!GROUP || !PENDING.size) return;
   const items = [];
-  FIELDS.forEach(code=>{
-    const el = $('f_'+code); if(!el) return;
-    items.push({code, value: el.type==='checkbox' ? (el.checked?'是':'否') : el.value});
-  });
-  items.push({code:'LEVELS', value: JSON.stringify(levels)});
-  return items;
+  PENDING.forEach((v,k)=>items.push({code:k, value:v}));
+  PENDING.clear();
+  try{
+    const r = await api({action:'save', group:GROUP, token:TOKEN, items:items});
+    saveFlash(r.ok ? '已儲存' : '儲存失敗');
+    if(!r.ok) items.forEach(it=>PENDING.set(it.code, it.value));   // 失敗就放回去，下次再送
+  }catch(e){
+    items.forEach(it=>PENDING.set(it.code, it.value));
+    saveFlash('儲存失敗，會自動重試');
+  }
 }
 
-async function flush(){
-  if(!GROUP || saving) return;
-  saving = true;
-  try{
-    const r = await api({action:'save', group:GROUP, token:TOKEN, items:collect()});
-    if(r.ok){ dirty=false; saveFlash('已儲存'); }
-    else saveFlash('儲存失敗');
-  }catch(e){ saveFlash('儲存失敗'); }
-  finally{ saving = false; }
+/* 關卡數量與整包關卡內容（新增、刪除關卡時用） */
+function queueLevels(){
+  queue('LVN', String(levels.length));
+  levels.forEach((L,i)=>LVKEYS.forEach(k=>queue('LV'+i+'_'+k, L[k]||'')));
+  for(let i=levels.length;i<10;i++) LVKEYS.forEach(k=>queue('LV'+i+'_'+k, ''));
 }
+
+/* ---------- 鎖 ---------- */
+function lockedByOther(code){
+  const l = LOCKS[code];
+  return (l && l.device !== DEVICE) ? l : null;
+}
+
+async function tryLock(el){
+  const code = el.getAttribute('data-code');
+  if(!code || !GROUP) return true;
+  if(HOLD.has(code)) return true;
+  const other = lockedByOther(code);
+  if(other){ el.blur(); paintLocks(); note('msg', other.label + ' 正在填這一格，先填別的吧。'); return false; }
+  try{
+    const r = await api({action:'lock', group:GROUP, token:TOKEN, code:code, device:DEVICE, label:LABEL});
+    if(r.ok && r.granted){ HOLD.add(code); LOCKS[code] = {device:DEVICE, label:LABEL}; paintLocks(); return true; }
+    LOCKS[code] = {device:'?', label:(r.by||'其他人')};
+    paintLocks(); el.blur();
+    note('msg', (r.by||'其他人') + ' 正在填這一格，先填別的吧。');
+    return false;
+  }catch(e){ return true; }     // 連不上就先讓他填，之後 sync 會修正
+}
+
+async function releaseLock(code){
+  if(!HOLD.has(code)) return;
+  HOLD.delete(code);
+  if(LOCKS[code] && LOCKS[code].device === DEVICE) delete LOCKS[code];
+  paintLocks();
+  try{ await api({action:'unlock', group:GROUP, token:TOKEN, codes:[code], device:DEVICE}); }catch(e){}
+}
+
+function paintLocks(){
+  document.querySelectorAll('[data-code]').forEach(el=>{
+    const code = el.getAttribute('data-code');
+    const other = lockedByOther(code);
+    el.readOnly = !!other && el.type !== 'checkbox';
+    el.disabled = !!other && el.type === 'checkbox';
+    el.classList.toggle('taken', !!other);
+    let tag = el.parentElement.querySelector(':scope > .who[data-for="'+code+'"]');
+    if(other){
+      if(!tag){
+        tag = document.createElement('div');
+        tag.className = 'who'; tag.setAttribute('data-for', code);
+        el.parentElement.insertBefore(tag, el.nextSibling);
+      }
+      tag.textContent = other.label + ' 正在填';
+    }else if(tag){ tag.remove(); }
+  });
+  const box = $('peers');
+  if(box){
+    const names = PEERS.map(p=>p.label + (p.device===DEVICE ? '（你）' : '')).join('、');
+    box.textContent = PEERS.length > 1 ? ('同組線上：' + names) : ('你是 ' + LABEL);
+  }
+}
+
+/* ---------- 同步：續約、拉鎖、拉別人改過的值 ---------- */
+async function sync(){
+  if(!GROUP || syncing) return;
+  syncing = true;
+  try{
+    const r = await api({action:'sync', group:GROUP, token:TOKEN, device:DEVICE,
+                         holding:[...HOLD], since:SINCE});
+    if(!r.ok) return;
+    LOCKS = {}; (r.locks||[]).forEach(l=>LOCKS[l.code] = {device:l.device, label:l.label});
+    [...HOLD].forEach(c=>{ if(!LOCKS[c]) HOLD.delete(c); });     // 鎖被收回就放手
+    PEERS = r.peers || [];
+
+    (r.values||[]).forEach(v=>{
+      if(HOLD.has(v.code) || PENDING.has(v.code)) return;        // 我正在改的不要被蓋掉
+      if(v.code === 'LVN' || /^LV\d+_/.test(v.code)) { applyLevelValue(v.code, v.value); return; }
+      const el = elByCode(v.code);
+      if(el && el !== document.activeElement && getVal(el) !== v.value) setVal(el, v.value);
+    });
+    if(r.now) SINCE = r.now;
+    paintLocks();
+  }catch(e){ /* 網路一下不通沒關係，下一輪再試 */ }
+  finally{ syncing = false; }
+}
+
+function applyLevelValue(code, value){
+  if(code === 'LVN'){
+    const n = Math.max(0, Number(value)||0);
+    if(n && n !== levels.length){
+      while(levels.length < n) levels.push(blankLevel());
+      levels.length = n;
+      if(step===5) renderLevels();
+    }
+    return;
+  }
+  const m = code.match(/^LV(\d+)_(\w+)$/); if(!m) return;
+  const i = Number(m[1]), k = m[2];
+  if(!levels[i] || LVKEYS.indexOf(k) < 0) return;
+  if(levels[i][k] === value) return;
+  levels[i][k] = value;
+  const el = elByCode(code);
+  if(el && el !== document.activeElement) setVal(el, value);
+  if(k === 'prop') renderProps();
+}
+
+/* ---------- 綁定：聚焦要鎖、打字就排隊存、離開就放鎖 ---------- */
+document.addEventListener('focusin', e=>{
+  const el = e.target;
+  if(el.hasAttribute && el.hasAttribute('data-code')) tryLock(el);
+}, true);
+
+document.addEventListener('focusout', e=>{
+  const el = e.target;
+  if(!el.hasAttribute || !el.hasAttribute('data-code')) return;
+  const code = el.getAttribute('data-code');
+  if(HOLD.has(code)){
+    queue(code, getVal(el));
+    clearTimeout(saveTimer); pushSave();      // 離開就立刻存，不等 2.5 秒
+    releaseLock(code);
+  }
+}, true);
 
 document.addEventListener('input', e=>{
-  if(e.target.id && e.target.id.indexOf('f_')===0) dirty = true;
+  const el = e.target;
+  if(!el.hasAttribute || !el.hasAttribute('data-code')) return;
+  const code = el.getAttribute('data-code');
+  if(lockedByOther(code)) return;
+  queue(code, getVal(el));
 });
-setInterval(()=>{ if(dirty && GROUP) flush(); }, 20000);   // 每 20 秒自動存
+
+document.addEventListener('change', e=>{
+  const el = e.target;
+  if(el.type === 'checkbox' && el.hasAttribute('data-code')){
+    queue(el.getAttribute('data-code'), getVal(el));
+    clearTimeout(saveTimer); pushSave();
+  }
+});
+
+function startSync(){
+  stopSync();
+  syncTimer = setInterval(sync, 12000);       // 鎖 45 秒過期，12 秒續約一次很夠
+}
+function stopSync(){ if(syncTimer){ clearInterval(syncTimer); syncTimer = null; } }
 
 /* ============================================================
    關卡導覽
@@ -629,11 +829,11 @@ setInterval(()=>{ if(dirty && GROUP) flush(); }, 20000);   // 每 20 秒自動�
 $('btnNext').addEventListener('click', async ()=>{
   const bad = validate(step);
   if(bad){ note('msg', bad); return; }
-  await flush();
+  clearTimeout(saveTimer); await pushSave();
   if(step < TOTAL) gotoStep(step+1);
 });
 $('btnPrev').addEventListener('click', async ()=>{
-  await flush();
+  clearTimeout(saveTimer); await pushSave();
   if(step > 1) gotoStep(step-1);
 });
 
@@ -681,6 +881,7 @@ function gotoStep(n){
   $('btnExport2').style.display = n===TOTAL ? 'block' : 'none';
   if(n===4) renderPreview('prevZone');
   if(n===5){ renderPreview('storyZone'); renderLevels(); }
+  paintLocks();
   window.scrollTo({top:0, behavior:'smooth'});
 }
 
@@ -754,50 +955,58 @@ function renderLevels(){
     <div class="lv">
       <div class="top">
         <div class="no">${i+1}</div>
-        <input type="text" data-lv="${i}" data-k="name" value="${esc(L.name)}" placeholder="這一關叫什麼？例如：失物招領處">
+        <input type="text" data-lv="${i}" data-k="name" data-code="LV${i}_name" value="${esc(L.name)}" placeholder="這一關叫什麼？例如：失物招領處">
         ${levels.length>1 ? `<button class="del" data-del="${i}">移除</button>` : ''}
       </div>
       <div class="fld">
         <label>對應故事的哪一段（從上面複製貼過來）</label>
-        <textarea data-lv="${i}" data-k="story" style="min-height:56px;" placeholder="貼上這一關要用到的故事段落">${esc(L.story)}</textarea>
+        <textarea data-lv="${i}" data-k="story" data-code="LV${i}_story" style="min-height:56px;" placeholder="貼上這一關要用到的故事段落">${esc(L.story)}</textarea>
       </div>
 
       <div class="seq"><i>1</i><b>抓出這一段故事的關鍵字</b></div>
-      <textarea data-lv="${i}" data-k="kw" style="min-height:48px;" placeholder="例如：動物被綁架、宮女一一被殺害">${esc(L.kw)}</textarea>
+      <textarea data-lv="${i}" data-k="kw" data-code="LV${i}_kw" style="min-height:48px;" placeholder="例如：動物被綁架、宮女一一被殺害">${esc(L.kw)}</textarea>
 
       <div class="seq"><i>2</i><b>這個關鍵字在現場會以什麼形式出現</b></div>
-      <textarea data-lv="${i}" data-k="form" style="min-height:48px;" placeholder="例如：現場會出現動物屍體，而動物留下了遺言">${esc(L.form)}</textarea>
+      <textarea data-lv="${i}" data-k="form" data-code="LV${i}_form" style="min-height:48px;" placeholder="例如：現場會出現動物屍體，而動物留下了遺言">${esc(L.form)}</textarea>
 
       <div class="seq"><i>3</i><b>道具與謎題</b></div>
       <div class="fld" style="margin-top:4px;">
         <label>玩家要解什麼？</label>
-        <textarea data-lv="${i}" data-k="task" style="min-height:56px;" placeholder="例如：黑熊屍體旁有一串暗號 194wji su3ru.4ru.4ji3，要用注音鍵盤還原">${esc(L.task)}</textarea>
+        <textarea data-lv="${i}" data-k="task" data-code="LV${i}_task" style="min-height:56px;" placeholder="例如：黑熊屍體旁有一串暗號 194wji su3ru.4ru.4ji3，要用注音鍵盤還原">${esc(L.task)}</textarea>
       </div>
       <div class="fld">
         <label>要做的道具（多樣用頓號或逗號分開，會自動進下面的清單）</label>
-        <input type="text" data-lv="${i}" data-k="prop" value="${esc(L.prop)}" placeholder="例如：黑熊布偶、暗號紙條、注音鍵盤圖">
+        <input type="text" data-lv="${i}" data-k="prop" data-code="LV${i}_prop" value="${esc(L.prop)}" placeholder="例如：黑熊布偶、暗號紙條、注音鍵盤圖">
       </div>
     </div>`).join('');
   renderProps();
+  paintLocks();
 }
 
 $('lvZone').addEventListener('input', e=>{
   const i = e.target.getAttribute('data-lv');
   if(i===null) return;
   levels[Number(i)][e.target.getAttribute('data-k')] = e.target.value;
-  dirty = true;
   if(e.target.getAttribute('data-k')==='prop') renderProps();
 });
 
 $('lvZone').addEventListener('click', e=>{
   const d = e.target.getAttribute('data-del');
   if(d===null) return;
-  levels.splice(Number(d),1); dirty = true; renderLevels();
+  const i = Number(d);
+  // 別人正在填這一關的任何一格，就不讓刪，否則他打到一半的字會消失
+  const busy = LVKEYS.map(k=>lockedByOther('LV'+i+'_'+k)).filter(Boolean)[0];
+  if(busy){ note('msg', busy.label + ' 正在填第 ' + (i+1) + ' 關，先不要移除。'); return; }
+  levels.splice(i,1);
+  renderLevels();
+  queueLevels(); clearTimeout(saveTimer); pushSave();
 });
 
 $('btnAddLv').addEventListener('click', ()=>{
   if(levels.length >= 10){ note('msg','最多 10 個關卡。'); return; }
-  levels.push(blankLevel()); dirty = true; renderLevels();
+  levels.push(blankLevel());
+  renderLevels();
+  queueLevels(); clearTimeout(saveTimer); pushSave();
 });
 
 function propList(){
@@ -887,7 +1096,7 @@ function aiContext(){
    PDF 匯出
    原本空白的原因：容器放在 top:-9999px，html2canvas 又帶 scrollY:0，
    截圖從 y=0 開始，容器在畫面外一萬像素處，所以截到一片空白。
-   改法：蓋一層可見的白底，截完移除。
+   改法：蓋一層可見的白底，截完移除。這一套現在是備用路徑。
    ============================================================ */
 function exHTML(scope){
   const d = data();
@@ -955,6 +1164,24 @@ function exHTML(scope){
   return h;
 }
 
+/* 給後端轉 PDF 用的完整 HTML。版面刻意簡單（表格＋內嵌樣式），
+   Google 的轉檔器才吃得準，出來的是可以選取、可以搜尋的真文字。 */
+function exDoc(scope, title){
+  return '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>' + esc(title) + '</title><style>'
+    + '@page{size:A4;margin:18mm 15mm;}'
+    + 'body{font-family:"Noto Sans CJK TC","Noto Sans TC",sans-serif;font-size:11pt;line-height:1.7;color:#111;}'
+    + 'h1{font-size:17pt;border-bottom:2px solid #111;padding-bottom:6px;margin:0 0 16px;}'
+    + 'h2{font-size:13pt;margin:20px 0 8px;padding-bottom:3px;border-bottom:1px solid #999;}'
+    + 'p{margin:4px 0;}'
+    + 'table{width:100%;border-collapse:collapse;margin:8px 0;page-break-inside:avoid;}'
+    + 'th,td{border:1px solid #aaa;padding:6px 8px;text-align:left;vertical-align:top;font-size:10pt;}'
+    + 'th{background:#eef1f5;width:88px;}'
+    + '.b{font-weight:bold;} .k{page-break-inside:avoid;} .m{color:#555;font-size:9pt;}'
+    + '</style></head><body>'
+    + exHTML(scope).replace(/<div class="box([^"]*)"/g, '<div class="k"').replace(/class="lbl"/g, 'class="b"')
+    + '</body></html>';
+}
+
 async function doExport(html, filename, btn){
   const old = btn ? btn.textContent : '';
   if(btn){ btn.disabled = true; btn.textContent = '產生中…'; }
@@ -995,13 +1222,55 @@ async function doExport(html, filename, btn){
   }
 }
 
-$('btnExport1').addEventListener('click', e => doExport(exHTML('case'), '謎案追蹤_卷宗_'+(data().title||'案件')+'.pdf', e.target));
+/* 主要路徑：後端產真文字 PDF。失敗才退回舊的截圖式。
+   iPad Safari 的限制：等後端回來的這幾秒會讓瀏覽器認為「不是使用者按的」，
+   自動下載會被擋掉，所以產生完是給一顆下載鍵讓人再點一下。 */
+async function exportPDF(scope, baseName, btn){
+  const old = btn.textContent;
+  btn.disabled = true; btn.textContent = '產生中…';
+  const title = (data().title || '案件');
+  const fname = baseName + '_' + title;
+  try{
+    const r = await api({action:'pdf', group:GROUP, token:TOKEN,
+                         html: exDoc(scope, fname), filename: fname});
+    if(!r.ok || !r.b64) throw new Error(r.msg || 'no pdf');
+    offerDownload(r.b64, r.name || (fname + '.pdf'), btn);
+  }catch(e){
+    note('msg','後端產生 PDF 失敗，改用備用方式。');
+    await doExport(exHTML(scope), fname + '.pdf', btn);
+  }finally{
+    btn.disabled = false; btn.textContent = old;
+  }
+}
+
+function offerDownload(b64, name, afterEl){
+  const bin = atob(b64);
+  const buf = new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++) buf[i] = bin.charCodeAt(i);
+  const url = URL.createObjectURL(new Blob([buf], {type:'application/pdf'}));
+
+  const old = document.getElementById('dlBox'); if(old) old.remove();
+  const box = document.createElement('div');
+  box.id = 'dlBox'; box.className = 'dlBox';
+  const a = document.createElement('a');
+  a.href = url; a.download = name; a.className = 'btn go'; a.textContent = '點這裡下載 ' + name;
+  box.appendChild(a);
+  afterEl.parentElement.insertBefore(box, afterEl.nextSibling);
+  try{ box.scrollIntoView({block:'center', behavior:'smooth'}); }catch(e){}
+  a.addEventListener('click', ()=>{ setTimeout(()=>{ URL.revokeObjectURL(url); box.remove(); }, 1500); });
+  try{ a.click(); }catch(e){}        // 桌機通常這一下就直接下載了，平板則留著按鈕
+}
+
+$('btnExport1').addEventListener('click', async e => {
+  clearTimeout(saveTimer); await pushSave();
+  await exportPDF('case', '謎案追蹤_卷宗', e.target);
+});
 
 $('btnExport2').addEventListener('click', async e => {
   const bad = validate(5);                       // 最後一關沒有「下一關」，必填檢查改在這裡跑
   if(bad){ note('msg', bad); return; }
-  await flush();
-  await doExport(exHTML('full'), '謎案追蹤_完整企劃_'+(data().title||'案件')+'.pdf', e.target);
+  clearTimeout(saveTimer); await pushSave();
+  await exportPDF('full', '謎案追蹤_完整企劃', e.target);
 });
 
 /* ============================================================
@@ -1030,23 +1299,48 @@ $('btnTGo').addEventListener('click', async ()=>{
 $('btnTExport').addEventListener('click', async e=>{
   if(!T_DATA) return;
   let h = '<h1>謎案追蹤：全班企劃總覽</h1>';
+  const pass = $('tPass').value.trim();
   T_DATA.forEach(g=>{
     const a = g.answers || {};
     let lv = []; try{ lv = JSON.parse(a.LEVELS||'[]'); }catch(x){}
+    const n = Number(a.LVN) || lv.filter(L=>(L.name||'').trim()).length;
     h += `<h2>${esc(g.name)}　${esc(a.TITLE||'（未命名）')}</h2>
       <div class="keep">
         <p><span class="lbl">議題：</span>${esc(a.ISSUE||'未填')}</p>
         <p><span class="lbl">異常事件：</span>${esc(a.S2||'未填')}</p>
         <p><span class="lbl">真相：</span>${esc(a.T1||'')} ／ ${esc(a.T2||'')} ／ ${esc(a.T3||'')}</p>
         <p><span class="lbl">場地：</span>${esc(a.V1||'未填')}</p>
-        <p><span class="lbl">關卡數：</span>${lv.filter(L=>(L.name||'').trim()).length}</p>
+        <p><span class="lbl">關卡數：</span>${n}</p>
       </div>`;
   });
-  await doExport(h, '謎案追蹤_全班總覽.pdf', e.target);
+  const doc = '<!DOCTYPE html><html><head><meta charset="UTF-8"><style>'
+    + '@page{size:A4;margin:18mm 15mm;}'
+    + 'body{font-family:"Noto Sans CJK TC","Noto Sans TC",sans-serif;font-size:11pt;line-height:1.7;color:#111;}'
+    + 'h1{font-size:17pt;border-bottom:2px solid #111;padding-bottom:6px;}'
+    + 'h2{font-size:13pt;margin:18px 0 6px;border-bottom:1px solid #999;}'
+    + 'p{margin:4px 0;} .b{font-weight:bold;} .k{page-break-inside:avoid;}'
+    + '</style></head><body>' + h.replace(/class="lbl"/g,'class="b"') + '</body></html>';
+  const btn = e.target, old = btn.textContent;
+  btn.disabled = true; btn.textContent = '產生中…';
+  try{
+    const r = await api({action:'teacherPdf', pass:pass, html:doc, filename:'謎案追蹤_全班總覽'});
+    if(!r.ok || !r.b64) throw new Error('no pdf');
+    offerDownload(r.b64, r.name || '謎案追蹤_全班總覽.pdf', btn);
+  }catch(err){
+    await doExport(h, '謎案追蹤_全班總覽.pdf', btn);
+  }finally{ btn.disabled = false; btn.textContent = old; }
 });
 
-window.addEventListener('beforeunload', e=>{
-  if(dirty && GROUP){ e.preventDefault(); e.returnValue=''; }
+/* 關掉分頁前盡量把沒送出的存掉、把鎖放掉，別讓那一格卡住別人 */
+window.addEventListener('pagehide', ()=>{
+  if(!GROUP) return;
+  const items = []; PENDING.forEach((v,k)=>items.push({code:k, value:v}));
+  try{
+    if(items.length) navigator.sendBeacon(GAS_URL, new Blob(
+      [JSON.stringify({action:'save', group:GROUP, token:TOKEN, items:items})], {type:'text/plain'}));
+    if(HOLD.size) navigator.sendBeacon(GAS_URL, new Blob(
+      [JSON.stringify({action:'unlock', group:GROUP, token:TOKEN, codes:[...HOLD], device:DEVICE})], {type:'text/plain'}));
+  }catch(e){}
 });
 </script>
 </body>
