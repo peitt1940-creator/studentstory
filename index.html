@@ -1,0 +1,1053 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>謎案追蹤：解謎劇本建構儀</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+<style>
+/* ============================================================
+   配色主題：改這一區就好
+   ============================================================ */
+:root{
+  --bg:        #F6F7F9;   /* 頁面底色 */
+  --card:      #FFFFFF;   /* 卡片底色 */
+  --ink:       #1F2937;   /* 主要文字 */
+  --ink-soft:  #6B7280;   /* 次要文字、說明 */
+  --line:      #E3E7EC;   /* 分隔線、外框 */
+  --line-soft: #F0F2F5;   /* 淺填色區塊 */
+  --main:      #2E6FD9;   /* 主色：進行中、按鈕 */
+  --main-soft: #EAF1FC;
+  --ok:        #2E8B6B;   /* 完成、通過 */
+  --ok-soft:   #E7F4EF;
+  --warn:      #C27C21;   /* 待修正 */
+  --warn-soft: #FBF2E4;
+  --stop:      #C0493F;   /* 錯誤、互評 */
+  --stop-soft: #FBECEA;
+  --radius: 10px;
+}
+</style>
+<style>
+*{box-sizing:border-box;}
+html,body{margin:0;padding:0;}
+body{
+  background:var(--bg); color:var(--ink);
+  font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;
+  font-size:16px; line-height:1.7; -webkit-text-size-adjust:100%;
+}
+.wrap{max-width:860px;margin:0 auto;padding:24px 16px 80px;}
+
+h1{font-size:1.5rem;margin:0 0 4px;letter-spacing:.04em;}
+h2{font-size:1.2rem;margin:0 0 18px;padding-bottom:10px;border-bottom:1px solid var(--line);}
+.sub{color:var(--ink-soft);font-size:.9rem;margin:0;}
+.head{text-align:center;margin-bottom:22px;}
+
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:22px;}
+.block{background:var(--line-soft);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:16px;}
+.block.accent{background:var(--main-soft);border-color:#CFE0F7;}
+.block.green{background:var(--ok-soft);border-color:#CDE6DC;}
+
+label.f{display:block;font-weight:700;margin-bottom:4px;font-size:.98rem;}
+p.hint{margin:0 0 8px;font-size:.84rem;color:var(--ink-soft);white-space:pre-line;}
+
+input[type=text],textarea,select{
+  width:100%;background:#fff;border:1px solid #CBD2DA;border-radius:8px;
+  padding:10px 12px;font-family:inherit;font-size:1rem;color:var(--ink);
+  transition:border-color .15s, box-shadow .15s;
+}
+input[type=text]:focus,textarea:focus,select:focus{
+  outline:none;border-color:var(--main);box-shadow:0 0 0 3px rgba(46,111,217,.14);
+}
+textarea{resize:vertical;min-height:72px;line-height:1.65;}
+
+button{font-family:inherit;cursor:pointer;border:none;border-radius:8px;font-weight:700;}
+.btn{padding:11px 22px;background:var(--main);color:#fff;font-size:1rem;}
+.btn:hover{filter:brightness(1.07);}
+.btn.ghost{background:#fff;color:var(--ink);border:1px solid #CBD2DA;}
+.btn.go{background:var(--ok);}
+.btn:disabled{opacity:.5;cursor:not-allowed;}
+.btn.sm{padding:6px 12px;font-size:.82rem;font-weight:700;}
+.btn.ai{background:#fff;color:var(--main);border:1px solid #BFD3F2;}
+
+/* 進度列 */
+.steps{position:relative;margin:0 0 26px;padding:0 6px;}
+.steps .bar{position:absolute;top:19px;left:26px;right:26px;height:3px;background:var(--line);border-radius:2px;}
+.steps .fill{height:100%;background:var(--ok);border-radius:2px;transition:width .35s ease;}
+.steps .row{position:relative;display:flex;justify-content:space-between;}
+.steps .item{display:flex;flex-direction:column;align-items:center;width:20%;}
+.dot{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+     font-weight:700;background:var(--line);color:var(--ink-soft);border:3px solid var(--bg);transition:all .3s;}
+.dot.on{background:var(--main);color:#fff;}
+.dot.done{background:var(--ok);color:#fff;}
+.steps .tx{font-size:.72rem;margin-top:6px;color:var(--ink-soft);text-align:center;}
+.steps .item.on .tx{color:var(--main);font-weight:700;}
+
+.stage{display:none;}
+.stage.show{display:block;animation:fade .25s ease;}
+@keyframes fade{from{opacity:0;transform:translateY(6px);}to{opacity:1;transform:none;}}
+
+.nav{display:flex;gap:10px;align-items:center;margin-top:22px;padding-top:18px;border-top:1px solid var(--line);}
+.nav .spacer{flex:1;}
+
+.notice{display:none;border-radius:8px;padding:10px 14px;margin-bottom:14px;font-size:.92rem;}
+.notice.show{display:block;}
+.notice.err{background:var(--stop-soft);color:#8E332B;border:1px solid #EFC9C4;}
+.notice.ok{background:var(--ok-soft);color:#216B53;border:1px solid #CDE6DC;}
+
+.fb{display:none;margin-top:10px;padding:12px 14px;border-radius:8px;font-size:.92rem;border-left:4px solid;}
+.fb.show{display:block;}
+.fb.pass{background:var(--ok-soft);border-color:var(--ok);color:#216B53;}
+.fb.fix{background:var(--warn-soft);border-color:var(--warn);color:#8A571A;}
+.fb b{display:block;margin-bottom:3px;}
+.right{display:flex;justify-content:flex-end;gap:8px;margin-top:10px;align-items:center;}
+.spin{display:none;font-size:.82rem;color:var(--ink-soft);}
+.spin.show{display:inline;}
+
+/* 存檔狀態 */
+.saveState{position:fixed;right:14px;bottom:14px;background:#fff;border:1px solid var(--line);
+  border-radius:20px;padding:6px 14px;font-size:.78rem;color:var(--ink-soft);box-shadow:0 2px 10px rgba(0,0,0,.07);z-index:60;}
+
+/* 互評勾選 */
+.chk{display:flex;gap:11px;align-items:flex-start;margin-bottom:14px;cursor:pointer;}
+.chk input{appearance:none;width:22px;height:22px;min-width:22px;margin-top:3px;border:2px solid #C2CAD3;border-radius:5px;background:#fff;position:relative;cursor:pointer;}
+.chk input:checked{background:var(--ok);border-color:var(--ok);}
+.chk input:checked::after{content:'✓';position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font-size:.9rem;font-weight:700;}
+
+/* 故事預覽 */
+.preview{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:16px;font-size:.93rem;max-height:300px;overflow-y:auto;}
+.preview h4{margin:0 0 10px;font-size:1rem;color:var(--main);border-bottom:1px solid var(--line);padding-bottom:7px;}
+.preview .k{font-weight:700;color:var(--ink);}
+.preview .seg{margin-bottom:12px;}
+
+/* 轉譯：關卡卡片 */
+.lv{border:1px solid var(--line);border-radius:var(--radius);padding:15px;margin-bottom:13px;background:#fff;}
+.lv .top{display:flex;align-items:center;gap:10px;margin-bottom:11px;}
+.lv .no{background:var(--main);color:#fff;width:28px;height:28px;min-width:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:.85rem;font-weight:700;}
+.lv .top input{flex:1;}
+.lv .fld{margin-bottom:9px;}
+.lv .fld label{display:block;font-size:.8rem;color:var(--ink-soft);font-weight:700;margin-bottom:3px;}
+.del{background:none;color:var(--stop);font-size:.8rem;padding:4px 8px;border:1px solid #EFC9C4;border-radius:6px;}
+
+/* 收合式範例，預設收起 */
+details.ex{margin:8px 0 2px;border:1px solid #D9E2EF;border-radius:8px;background:#FBFCFE;}
+details.ex>summary{cursor:pointer;list-style:none;padding:7px 12px;font-size:.84rem;font-weight:700;color:var(--main);user-select:none;}
+details.ex>summary::-webkit-details-marker{display:none;}
+details.ex>summary::before{content:'▸ ';}
+details.ex[open]>summary::before{content:'▾ ';}
+details.ex[open]>summary{border-bottom:1px solid #E7EDF5;}
+.exBody{padding:11px 13px 13px;}
+.exItem{margin-bottom:11px;}
+.exItem:last-child{margin-bottom:0;}
+.exItem .t{font-size:.76rem;font-weight:700;color:var(--ink-soft);margin-bottom:3px;letter-spacing:.03em;}
+.exItem .c{font-size:.86rem;line-height:1.72;color:#39434F;background:#fff;border:1px solid var(--line);
+           border-radius:6px;padding:9px 11px;white-space:pre-line;}
+
+/* 三歷程流程圖 */
+.flow{display:flex;align-items:stretch;gap:0;margin:4px 0 14px;flex-wrap:wrap;}
+.flow .n{flex:1;min-width:150px;border-radius:8px;padding:9px 11px;color:#fff;font-size:.84rem;font-weight:700;line-height:1.45;text-align:center;display:flex;align-items:center;justify-content:center;}
+.flow .n1{background:#6E9E3E;} .flow .n2{background:#B5732C;} .flow .n3{background:#B8457C;}
+.flow .ar{display:flex;align-items:center;padding:0 7px;color:var(--ink-soft);font-weight:700;}
+@media (max-width:560px){ .flow{flex-direction:column;} .flow .ar{transform:rotate(90deg);padding:3px 0;justify-content:center;} }
+
+.lv .seq{display:flex;gap:7px;align-items:center;margin:12px 0 3px;}
+.lv .seq i{font-style:normal;width:20px;height:20px;min-width:20px;border-radius:50%;background:var(--main-soft);
+           color:#204F9C;font-size:.72rem;font-weight:700;display:flex;align-items:center;justify-content:center;}
+.lv .seq b{font-size:.82rem;color:var(--ink);}
+
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;}
+.chip{background:var(--main-soft);color:#204F9C;border:1px solid #CFE0F7;border-radius:14px;padding:3px 11px;font-size:.8rem;}
+
+/* 教師後台 */
+.tRow{display:flex;justify-content:space-between;align-items:center;padding:11px 0;border-bottom:1px solid var(--line);font-size:.93rem;}
+.tRow:last-child{border-bottom:none;}
+.bar2{height:7px;background:var(--line);border-radius:4px;width:150px;overflow:hidden;}
+.bar2 i{display:block;height:100%;background:var(--ok);}
+
+/* 匯出用：蓋一層白底，截完移除。這是修掉 PDF 空白的關鍵 */
+#exportLayer{position:fixed;inset:0;background:#fff;z-index:9999;overflow:auto;display:none;}
+#exportLayer.on{display:block;}
+.exPage{width:760px;margin:0 auto;padding:36px 30px;background:#fff;color:#111;
+        font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;}
+.exPage h1{font-size:23px;border-bottom:3px solid #111;padding-bottom:9px;margin:0 0 22px;}
+.exPage h2{font-size:17px;margin:26px 0 11px;padding:0 0 5px;border-bottom:1px solid #999;color:#111;}
+.exPage .box{background:#F2F5F9;border-left:5px solid #2E6FD9;padding:13px 15px;border-radius:6px;margin:13px 0;}
+.exPage .box.g{background:#EDF6F2;border-left-color:#2E8B6B;}
+.exPage p{margin:5px 0;font-size:14px;line-height:1.75;white-space:pre-wrap;}
+.exPage .lbl{font-weight:700;}
+.exPage table{width:100%;border-collapse:collapse;font-size:13px;margin-top:9px;}
+.exPage th,.exPage td{border:1px solid #BBB;padding:7px 9px;text-align:left;vertical-align:top;}
+.exPage th{background:#EEF1F5;}
+.keep{page-break-inside:avoid;}
+.exFoot{margin-top:30px;font-size:11px;color:#777;border-top:1px solid #CCC;padding-top:8px;}
+
+@media (max-width:640px){
+  .wrap{padding:16px 11px 70px;}
+  .card{padding:16px;}
+  .steps .tx{font-size:.62rem;}
+  .dot{width:32px;height:32px;font-size:.85rem;}
+  .steps .bar{top:16px;}
+}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+
+  <div class="head">
+    <h1 id="appTitle">謎案追蹤</h1>
+    <p class="sub" id="appSub">解謎劇本建構儀</p>
+  </div>
+
+  <!-- ================= 登入 ================= -->
+  <div id="loginView" class="card">
+    <h2>進入調查局</h2>
+    <div id="loginMsg" class="notice err"></div>
+    <div class="block">
+      <label class="f">選擇你們這一組</label>
+      <select id="gSel"><option value="">載入中…</option></select>
+    </div>
+    <div class="block">
+      <label class="f">進入代碼</label>
+      <p class="hint">老師會在課堂上公布。</p>
+      <input type="text" id="gPass" autocomplete="off" placeholder="輸入代碼">
+    </div>
+    <div class="nav">
+      <button class="btn ghost sm" id="btnTeacher">教師後台</button>
+      <div class="spacer"></div>
+      <button class="btn" id="btnLogin">進入 ▸</button>
+    </div>
+  </div>
+
+  <!-- ================= 教師後台 ================= -->
+  <div id="teacherView" class="card" style="display:none;">
+    <h2>教師後台</h2>
+    <div id="tMsg" class="notice err"></div>
+    <div id="tLogin">
+      <div class="block">
+        <label class="f">教師密碼</label>
+        <input type="text" id="tPass" autocomplete="off">
+      </div>
+      <div class="nav">
+        <button class="btn ghost sm" id="btnTBack">返回</button>
+        <div class="spacer"></div>
+        <button class="btn" id="btnTGo">查看</button>
+      </div>
+    </div>
+    <div id="tPanel" style="display:none;">
+      <div id="tList"></div>
+      <div class="nav">
+        <button class="btn ghost sm" id="btnTBack2">返回</button>
+        <div class="spacer"></div>
+        <button class="btn go" id="btnTExport">匯出全部組別（PDF）</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= 主流程 ================= -->
+  <div id="mainView" style="display:none;">
+
+    <div class="steps">
+      <div class="bar"><div class="fill" id="fill" style="width:0%"></div></div>
+      <div class="row">
+        <div class="item" id="it1"><div class="dot on" id="d1">1</div><div class="tx">前置作業</div></div>
+        <div class="item" id="it2"><div class="dot" id="d2">2</div><div class="tx">第一部</div></div>
+        <div class="item" id="it3"><div class="dot" id="d3">3</div><div class="tx">第二部</div></div>
+        <div class="item" id="it4"><div class="dot" id="d4">4</div><div class="tx">鄰軌檢查</div></div>
+        <div class="item" id="it5"><div class="dot" id="d5">5</div><div class="tx">轉譯</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div id="msg" class="notice err"></div>
+
+      <!-- 第一關 -->
+      <div class="stage show" id="s1">
+        <h2>第一關：前置作業（鎖定議題）</h2>
+        <div class="block">
+          <label class="f">劇本暫定名稱</label>
+          <input type="text" id="f_TITLE" placeholder="例如：消失的第十三階">
+        </div>
+        <div class="block accent">
+          <label class="f">基礎挑戰：我們想喚起對什麼議題的重視？</label>
+          <p class="hint">選擇單一議題，例如：校園安全、動保、網路霸凌</p>
+          <input type="text" id="f_ISSUE" placeholder="請輸入想探討的議題…">
+        </div>
+        <div class="block green">
+          <label class="f">進階挑戰：加入道德兩難（非必填）</label>
+          <p class="hint">例如：出發點是好的，但用了錯的方法，讓故事更有深度</p>
+          <textarea id="f_DILEMMA" placeholder="請描述這個故事的兩難困境…"></textarea>
+        </div>
+      </div>
+
+      <!-- 第二關 -->
+      <div class="stage" id="s2">
+        <h2>第二關：第一部（懸念包裝與任務出發）</h2>
+
+        <div class="block">
+          <label class="f">步驟 1：情境與背景（Where &amp; When）</label>
+          <p class="hint">詳細描述這個空間的氛圍，例如：看似平靜但晚上會發出怪聲的圖書館。</p>
+          <div data-ex="S1"></div>
+          <textarea id="f_S1" placeholder="故事發生在…"></textarea>
+          <div class="right">
+            <span class="spin" id="sp_S1">探長場勘中…</span>
+            <button class="btn ai sm" data-ai="S1">AI 探長檢核</button>
+          </div>
+          <div class="fb" id="fb_S1"></div>
+        </div>
+
+        <div class="block">
+          <label class="f">步驟 2：異常事件（The Hook）</label>
+          <p class="hint">把你們的「議題」藏起來。用看似靈異、神祕或超自然的現象來包裝，製造強烈的懸念。</p>
+          <div data-ex="S2"></div>
+          <textarea id="f_S2" placeholder="發生了一件…"></textarea>
+          <div class="right">
+            <span class="spin" id="sp_S2">探長思考中…</span>
+            <button class="btn ai sm" data-ai="S2">AI 探長檢核</button>
+          </div>
+          <div class="fb" id="fb_S2"></div>
+        </div>
+
+        <div class="block">
+          <label class="f">步驟 3：角色任務（Who &amp; What）</label>
+          <p class="hint">例如「最強動物語言學家決定潛入學校地下室查明真相」。</p>
+          <div data-ex="S3"></div>
+          <textarea id="f_S3" placeholder="於是，玩家扮演的＿＿決定…"></textarea>
+          <div class="right">
+            <span class="spin" id="sp_S3">探長評估任務中…</span>
+            <button class="btn ai sm" data-ai="S3">AI 探長檢核</button>
+          </div>
+          <div class="fb" id="fb_S3"></div>
+        </div>
+      </div>
+
+      <!-- 第三關 -->
+      <div class="stage" id="s3">
+        <h2>第三關：第二部（剝開迷霧與真相大反轉）</h2>
+
+        <div class="block">
+          <label class="f">步驟 4：破除迷思與發現線索</label>
+          <p class="hint">解謎者在尋找真相的過程中，會陸續發現哪些線索？破除了什麼迷思？</p>
+          <input type="text" id="f_C1" placeholder="線索 1 發現了…（打破了什麼迷思？）" style="margin-bottom:9px;">
+          <input type="text" id="f_C2" placeholder="線索 2 發現了…（打破了什麼迷思？）">
+          <div class="right">
+            <span class="spin" id="sp_S4">探長比對證據中…</span>
+            <button class="btn ai sm" data-ai="S4">AI 探長檢驗線索</button>
+          </div>
+          <div class="fb" id="fb_S4"></div>
+        </div>
+
+        <div class="block green">
+          <label class="f">步驟 5：完整故事與真相大反轉</label>
+          <p class="hint">幕後真正的黑手或隱藏的真相。必須能完美解釋第二關的「異常事件」。</p>
+          <div data-ex="T"></div>
+          <textarea id="f_T1" placeholder="【其實】（主角真正的目的／身分）…" style="margin-bottom:8px;min-height:60px;"></textarea>
+          <textarea id="f_T2" placeholder="【因為】（他的苦衷或受到的不平對待）…" style="margin-bottom:8px;min-height:60px;"></textarea>
+          <textarea id="f_T3" placeholder="【結果】（導致了發生異常事件的原因）…" style="min-height:60px;"></textarea>
+          <div class="right">
+            <span class="spin" id="sp_S5">探長驗證動機中…</span>
+            <button class="btn ai sm" data-ai="S5">AI 探長極密審查</button>
+          </div>
+          <div class="fb" id="fb_S5"></div>
+        </div>
+
+        <div class="block">
+          <label class="f">步驟 6：希望傳遞的行動</label>
+          <p class="hint">扣回一開始設定的議題。希望玩家解完謎後能在現實中做出什麼改變？</p>
+          <textarea id="f_S6" placeholder="在經過這次的事件之後…"></textarea>
+          <div class="right">
+            <span class="spin" id="sp_S6">探長評估理念中…</span>
+            <button class="btn ai sm" data-ai="S6">AI 探長檢核</button>
+          </div>
+          <div class="fb" id="fb_S6"></div>
+        </div>
+      </div>
+
+      <!-- 第四關 -->
+      <div class="stage" id="s4">
+        <h2 style="color:var(--stop);border-color:#EFC9C4;">第四關：鄰軌檢察官（同學互評）</h2>
+        <p class="hint" style="margin-bottom:14px;">先按下方「匯出卷宗」把你們的案件印出來或存成 PDF，和別組交換。由另一組同學閱讀後，在這裡填寫審查意見。</p>
+
+        <div id="prevZone" class="preview" style="margin-bottom:16px;"></div>
+
+        <div class="block">
+          <div style="font-weight:700;margin-bottom:12px;color:var(--warn);">檢察官鄰軌檢核表</div>
+          <label class="chk"><input type="checkbox" id="f_CHK1"><span>步驟 2（異常事件）包裝得夠懸疑，有成功吸引人想去解謎嗎？</span></label>
+          <label class="chk"><input type="checkbox" id="f_CHK2"><span>步驟 5（真相）的動機與結果，能不能完美且合理地解釋步驟 2 的事件？</span></label>
+          <div style="border-top:1px solid var(--line);padding-top:14px;">
+            <label class="f">檢察官給予的修改建議與簽名</label>
+            <textarea id="f_FB" placeholder="例如：我覺得真相的動機有點太牽強了，或許可以改成…（檢察官：王大明）"></textarea>
+          </div>
+        </div>
+
+        <div class="right">
+          <button class="btn ghost sm" id="btnExport1">匯出卷宗（PDF）</button>
+        </div>
+      </div>
+
+      <!-- 第五關：轉譯 -->
+      <div class="stage" id="s5">
+        <h2>第五關：轉譯（把故事變成關卡）</h2>
+        <p class="hint" style="margin-bottom:16px;">故事已經寫完了。這一關不寫故事，只回答怎麼把它搬進校園、切成幾關、每一關要準備什麼。</p>
+
+        <div class="block">
+          <label class="f">一、場地分析：這個故事可以在學校哪裡進行？</label>
+          <p class="hint">列出 2 到 3 個校內空間，各寫一句理由。理由要扣在空間本身的特徵（光線、聲音、動線、有什麼東西），不是「那裡剛好沒人用」。</p>
+          <textarea id="f_V1" style="min-height:96px;" placeholder="空間 1：圖書館最裡面那一排書架——書架高、光線暗，玩家一進去就相信自己在舊檔案室。&#10;空間 2：…"></textarea>
+          <div class="right">
+            <span class="spin" id="sp_V1">探長場勘中…</span>
+            <button class="btn ai sm" data-ai="V1">AI 探長檢核</button>
+          </div>
+          <div class="fb" id="fb_V1"></div>
+        </div>
+
+        <div class="block">
+          <label class="f">二、故事切分關卡</label>
+          <p class="hint">每一關都要走完三個歷程，一步一步把故事變成摸得到的東西。</p>
+
+          <div class="flow">
+            <div class="n n1">① 抓出<br>故事關鍵字</div>
+            <div class="ar">▶</div>
+            <div class="n n2">② 如何呈現<br>關鍵字情境</div>
+            <div class="ar">▶</div>
+            <div class="n n3">③ 搭配情境道具<br>設計謎題</div>
+          </div>
+          <div data-ex="LV"></div>
+
+          <p class="hint" style="margin-top:12px;">下面是你們寫好的故事。按「複製故事全文」拿去貼，把它剪成一關一關。</p>
+          <div id="storyZone" class="preview" style="max-height:240px;margin-bottom:10px;"></div>
+          <div class="right" style="margin-top:0;margin-bottom:14px;">
+            <span id="copyTip" style="font-size:.8rem;color:var(--ok);display:none;">已複製</span>
+            <button class="btn ghost sm" id="btnCopy">複製故事全文</button>
+          </div>
+
+          <div id="lvZone"></div>
+          <div class="right">
+            <button class="btn ghost sm" id="btnAddLv">＋ 增加一關</button>
+            <span class="spin" id="sp_V2">探長檢查關卡中…</span>
+            <button class="btn ai sm" data-ai="V2">AI 探長檢核關卡</button>
+          </div>
+          <div class="fb" id="fb_V2"></div>
+        </div>
+
+        <div class="block green">
+          <label class="f">三、道具製作清單</label>
+          <p class="hint">下面這張清單由上面各關的道具自動彙整。確認之後，在備註寫誰負責做、什麼時候要好。</p>
+          <div id="propZone" class="chips"></div>
+          <textarea id="f_V4" style="margin-top:12px;" placeholder="備註：帳冊由小美做，下週三前完成；上鎖盒子要跟老師借…"></textarea>
+          <div class="right">
+            <span class="spin" id="sp_V3">探長清點道具中…</span>
+            <button class="btn ai sm" data-ai="V3">AI 探長檢核清單</button>
+          </div>
+          <div class="fb" id="fb_V3"></div>
+        </div>
+      </div>
+
+      <!-- 導覽 -->
+      <div class="nav">
+        <button class="btn ghost" id="btnPrev" style="display:none;">◂ 返回修改</button>
+        <div class="spacer"></div>
+        <button class="btn" id="btnNext">儲存，前往下一關 ▸</button>
+        <button class="btn go" id="btnExport2" style="display:none;">匯出完整企劃（PDF）</button>
+      </div>
+    </div>
+
+    <div class="nav" style="border:none;padding-top:10px;">
+      <button class="btn ghost sm" id="btnLogout">登出</button>
+      <div class="spacer"></div>
+      <span class="sub" id="whoami"></span>
+    </div>
+  </div>
+</div>
+
+<div class="saveState" id="saveState" style="display:none;">已儲存</div>
+<div id="exportLayer"></div>
+
+<script>
+/* ============================================================
+   後端網址：換成你 GAS 部署後的 /exec 網址
+   ============================================================ */
+const GAS_URL = 'https://script.google.com/macros/s/請貼上你的部署ID/exec';
+
+/* ---------- 全域狀態 ---------- */
+let CFG = null, GROUP = '', GNAME = '', TOKEN = '', LOCK_ON = true;
+let step = 1;
+const TOTAL = 5;
+let levels = [];            // [{name, story, kw, form, task, prop}]
+let dirty = false, saving = false;
+
+const FIELDS = ['TITLE','ISSUE','DILEMMA','S1','S2','S3','C1','C2','T1','T2','T3','S6','CHK1','CHK2','FB','V1','V4'];
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s)
+  .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+
+/* ---------- 與後端溝通 ----------
+   用 text/plain 送 POST，瀏覽器就不會發 CORS 預檢，GAS 才回得了話 */
+async function api(payload){
+  const res = await fetch(GAS_URL, {
+    method:'POST',
+    headers:{'Content-Type':'text/plain;charset=utf-8'},
+    body: JSON.stringify(payload),
+    redirect:'follow'
+  });
+  return await res.json();
+}
+
+/* ---------- 頁面內訊息（平板上 alert/confirm 會被擋，一律不用） ---------- */
+function note(boxId, text, type){
+  const b = $(boxId);
+  b.className = 'notice ' + (type || 'err') + ' show';
+  b.textContent = text;
+  clearTimeout(b._t);
+  b._t = setTimeout(()=>b.classList.remove('show'), 4500);
+}
+function saveFlash(text){
+  const s = $('saveState');
+  s.style.display='block'; s.textContent = text;
+  clearTimeout(s._t);
+  s._t = setTimeout(()=>{ s.style.display='none'; }, 2000);
+}
+
+/* ============================================================
+   啟動
+   ============================================================ */
+(async function boot(){
+  try{
+    CFG = await api({action:'config'});
+    if(!CFG.ok){ note('loginMsg', CFG.msg || '無法連上後端。'); return; }
+    $('appTitle').textContent = CFG.title;
+    $('appSub').textContent = CFG.subtitle;
+    document.title = CFG.title + '：' + CFG.subtitle;
+    LOCK_ON = CFG.lockOn;
+    const sel = $('gSel');
+    sel.innerHTML = '<option value="">請選擇…</option>' +
+      CFG.groups.map(g=>`<option value="${esc(g.code)}">${esc(g.name)}</option>`).join('');
+    if(!CFG.aiOn) document.querySelectorAll('[data-ai]').forEach(b=>b.style.display='none');
+    renderExamples();
+  }catch(e){
+    note('loginMsg','連不上後端。請確認 index.html 裡的 GAS_URL 已經換成部署網址。');
+  }
+})();
+
+/* ---------- 收合式範例（內容來自試算表「範例」分頁，預設收起） ---------- */
+function renderExamples(){
+  const ex = (CFG && CFG.examples) || {};
+  document.querySelectorAll('[data-ex]').forEach(slot=>{
+    const e = ex[slot.getAttribute('data-ex')];
+    if(!e || (!e.a && !e.b)){ slot.innerHTML=''; return; }
+    const one = (t,c)=> c ? `<div class="exItem"><div class="t">${esc(t)}</div><div class="c">${esc(c)}</div></div>` : '';
+    slot.innerHTML =
+      `<details class="ex"><summary>看範例</summary><div class="exBody">
+         ${one('範例一', e.a)}${one('範例二', e.b)}
+       </div></details>`;
+  });
+}
+
+/* ============================================================
+   登入
+   ============================================================ */
+$('btnLogin').addEventListener('click', async ()=>{
+  const g = $('gSel').value, p = $('gPass').value.trim();
+  if(!g){ note('loginMsg','請先選擇組別。'); return; }
+  if(!p){ note('loginMsg','請輸入進入代碼。'); return; }
+  const r = await api({action:'login', group:g, pass:p});
+  if(!r.ok){ note('loginMsg', r.msg); return; }
+  GROUP = r.group; GNAME = r.name; TOKEN = r.token;
+  fillAnswers(r.answers || {});
+  $('loginView').style.display='none';
+  $('mainView').style.display='block';
+  $('whoami').textContent = GNAME + '　進度自動儲存';
+  gotoStep(1);
+});
+
+$('btnLogout').addEventListener('click', async ()=>{
+  await flush();
+  GROUP=''; TOKEN=''; levels=[];
+  $('mainView').style.display='none';
+  $('loginView').style.display='block';
+  $('gPass').value='';
+});
+
+$('btnTeacher').addEventListener('click', ()=>{
+  $('loginView').style.display='none'; $('teacherView').style.display='block';
+});
+$('btnTBack').addEventListener('click', backFromTeacher);
+$('btnTBack2').addEventListener('click', backFromTeacher);
+function backFromTeacher(){
+  $('teacherView').style.display='none'; $('loginView').style.display='block';
+  $('tLogin').style.display='block'; $('tPanel').style.display='none'; $('tPass').value='';
+}
+
+/* ============================================================
+   讀取與寫入作答
+   ============================================================ */
+function fillAnswers(a){
+  FIELDS.forEach(code=>{
+    const el = $('f_'+code); if(!el) return;
+    if(el.type==='checkbox') el.checked = String(a[code]) === '是';
+    else el.value = a[code] || '';
+  });
+  try{ levels = JSON.parse(a['LEVELS'] || '[]'); }catch(e){ levels = []; }
+  if(!Array.isArray(levels) || !levels.length){
+    const n = (CFG && CFG.defaultLevels) || 3;
+    levels = []; for(let i=0;i<n;i++) levels.push(blankLevel());
+  }
+  levels = levels.map(L => Object.assign(blankLevel(), L));   // 補齊舊資料缺少的欄位
+}
+
+function blankLevel(){ return {name:'', story:'', kw:'', form:'', task:'', prop:''}; }
+
+function collect(){
+  const items = [];
+  FIELDS.forEach(code=>{
+    const el = $('f_'+code); if(!el) return;
+    items.push({code, value: el.type==='checkbox' ? (el.checked?'是':'否') : el.value});
+  });
+  items.push({code:'LEVELS', value: JSON.stringify(levels)});
+  return items;
+}
+
+async function flush(){
+  if(!GROUP || saving) return;
+  saving = true;
+  try{
+    const r = await api({action:'save', group:GROUP, token:TOKEN, items:collect()});
+    if(r.ok){ dirty=false; saveFlash('已儲存'); }
+    else saveFlash('儲存失敗');
+  }catch(e){ saveFlash('儲存失敗'); }
+  finally{ saving = false; }
+}
+
+document.addEventListener('input', e=>{
+  if(e.target.id && e.target.id.indexOf('f_')===0) dirty = true;
+});
+setInterval(()=>{ if(dirty && GROUP) flush(); }, 20000);   // 每 20 秒自動存
+
+/* ============================================================
+   關卡導覽
+   ============================================================ */
+$('btnNext').addEventListener('click', async ()=>{
+  const bad = validate(step);
+  if(bad){ note('msg', bad); return; }
+  await flush();
+  if(step < TOTAL) gotoStep(step+1);
+});
+$('btnPrev').addEventListener('click', async ()=>{
+  await flush();
+  if(step > 1) gotoStep(step-1);
+});
+
+function validate(n){
+  if(!LOCK_ON) return '';
+  const v = id => ($('f_'+id).value || '').trim();
+  if(n===1){
+    if(!v('TITLE')) return '請先幫這個劇本取個名字。';
+    if(!v('ISSUE')) return '請填寫想探討的議題。';
+  }
+  if(n===2){
+    if(!v('S1')) return '步驟 1 的情境與背景還沒寫。';
+    if(!v('S2')) return '步驟 2 的異常事件還沒寫，這是整個故事的鉤子。';
+    if(!v('S3')) return '步驟 3 的角色任務還沒寫。';
+  }
+  if(n===3){
+    if(!v('C1')) return '至少要寫出線索 1。';
+    if(!v('T1') || !v('T3')) return '真相的【其實】和【結果】都要填。';
+  }
+  if(n===4){
+    if(!v('FB')) return '請填寫檢察官的修改建議與簽名。';
+  }
+  if(n===5){
+    if(!v('V1')) return '場地分析還沒寫。';
+    const named = levels.filter(L=>(L.name||'').trim());
+    if(named.length < 2) return '至少要切出 2 個關卡，每一關都要有名稱。';
+    const bad = named.findIndex(L=>!(L.kw||'').trim() || !(L.form||'').trim() || !(L.task||'').trim());
+    if(bad >= 0) return '「' + named[bad].name + '」的三個歷程還沒走完：關鍵字、呈現方式、玩家要解什麼，三格都要填。';
+  }
+  return '';
+}
+
+function gotoStep(n){
+  for(let i=1;i<=TOTAL;i++){
+    $('s'+i).classList.toggle('show', i===n);
+    const d = $('d'+i), it = $('it'+i);
+    d.classList.remove('on','done'); it.classList.remove('on');
+    if(i < n) d.classList.add('done');
+    else if(i === n){ d.classList.add('on'); it.classList.add('on'); }
+  }
+  step = n;
+  $('fill').style.width = ((n-1)/(TOTAL-1)*100) + '%';
+  $('btnPrev').style.display = n>1 ? 'block' : 'none';
+  $('btnNext').style.display = n<TOTAL ? 'block' : 'none';
+  $('btnExport2').style.display = n===TOTAL ? 'block' : 'none';
+  if(n===4) renderPreview('prevZone');
+  if(n===5){ renderPreview('storyZone'); renderLevels(); }
+  window.scrollTo({top:0, behavior:'smooth'});
+}
+
+/* ============================================================
+   故事預覽
+   ============================================================ */
+function data(){
+  const g = id => { const e=$('f_'+id); return e ? (e.type==='checkbox'? e.checked : e.value) : ''; };
+  return {
+    title:g('TITLE')||'機密案件', issue:g('ISSUE')||'（未填）', dilemma:g('DILEMMA')||'（無）',
+    s1:g('S1'), s2:g('S2'), s3:g('S3'), c1:g('C1'), c2:g('C2'),
+    t1:g('T1'), t2:g('T2'), t3:g('T3'), s6:g('S6'),
+    chk1:g('CHK1'), chk2:g('CHK2'), fb:g('FB'),
+    v1:g('V1'), v4:g('V4')
+  };
+}
+
+function storyText(){
+  const d = data();
+  return [
+    '【情境與背景】\n' + (d.s1||'（未填）'),
+    '【異常事件】\n' + (d.s2||'（未填）'),
+    '【角色任務】\n' + (d.s3||'（未填）'),
+    '【線索 1】' + (d.c1||'（未填）'),
+    '【線索 2】' + (d.c2||'（未填）'),
+    '【真相．其實】' + (d.t1||'（未填）'),
+    '【真相．因為】' + (d.t2||'（未填）'),
+    '【真相．結果】' + (d.t3||'（未填）'),
+    '【希望傳遞的行動】\n' + (d.s6||'（未填）')
+  ].join('\n\n');
+}
+
+function renderPreview(zoneId){
+  const d = data();
+  $(zoneId).innerHTML =
+    `<h4>案件代號：${esc(d.title)}　（${esc(GNAME)}）</h4>
+     <div class="seg"><span class="k">探討議題：</span>${esc(d.issue)}</div>
+     <div class="seg"><span class="k">道德兩難：</span>${esc(d.dilemma)}</div>
+     <div class="seg"><span class="k">情境與背景</span><br>${esc(d.s1)||'（未填）'}</div>
+     <div class="seg"><span class="k">異常事件</span><br>${esc(d.s2)||'（未填）'}</div>
+     <div class="seg"><span class="k">角色任務</span><br>${esc(d.s3)||'（未填）'}</div>
+     <div class="seg"><span class="k">線索 1：</span>${esc(d.c1)||'（未填）'}<br>
+                      <span class="k">線索 2：</span>${esc(d.c2)||'（未填）'}</div>
+     <div class="seg"><span class="k">真相．其實：</span>${esc(d.t1)||'（未填）'}<br>
+                      <span class="k">真相．因為：</span>${esc(d.t2)||'（未填）'}<br>
+                      <span class="k">真相．結果：</span>${esc(d.t3)||'（未填）'}</div>
+     <div class="seg"><span class="k">希望傳遞的行動</span><br>${esc(d.s6)||'（未填）'}</div>`;
+}
+
+$('btnCopy').addEventListener('click', async ()=>{
+  const t = storyText();
+  try{
+    await navigator.clipboard.writeText(t);
+  }catch(e){
+    const ta = document.createElement('textarea');
+    ta.value = t; ta.style.position='fixed'; ta.style.opacity='0';
+    document.body.appendChild(ta); ta.select();
+    try{ document.execCommand('copy'); }catch(e2){}
+    ta.remove();
+  }
+  const tip = $('copyTip');
+  tip.style.display='inline';
+  setTimeout(()=>tip.style.display='none', 1800);
+});
+
+/* ============================================================
+   轉譯：關卡
+   ============================================================ */
+function renderLevels(){
+  $('lvZone').innerHTML = levels.map((L,i)=>`
+    <div class="lv">
+      <div class="top">
+        <div class="no">${i+1}</div>
+        <input type="text" data-lv="${i}" data-k="name" value="${esc(L.name)}" placeholder="這一關叫什麼？例如：失物招領處">
+        ${levels.length>1 ? `<button class="del" data-del="${i}">移除</button>` : ''}
+      </div>
+      <div class="fld">
+        <label>對應故事的哪一段（從上面複製貼過來）</label>
+        <textarea data-lv="${i}" data-k="story" style="min-height:56px;" placeholder="貼上這一關要用到的故事段落">${esc(L.story)}</textarea>
+      </div>
+
+      <div class="seq"><i>1</i><b>抓出這一段故事的關鍵字</b></div>
+      <textarea data-lv="${i}" data-k="kw" style="min-height:48px;" placeholder="例如：動物被綁架、宮女一一被殺害">${esc(L.kw)}</textarea>
+
+      <div class="seq"><i>2</i><b>這個關鍵字在現場會以什麼形式出現</b></div>
+      <textarea data-lv="${i}" data-k="form" style="min-height:48px;" placeholder="例如：現場會出現動物屍體，而動物留下了遺言">${esc(L.form)}</textarea>
+
+      <div class="seq"><i>3</i><b>道具與謎題</b></div>
+      <div class="fld" style="margin-top:4px;">
+        <label>玩家要解什麼？</label>
+        <textarea data-lv="${i}" data-k="task" style="min-height:56px;" placeholder="例如：黑熊屍體旁有一串暗號 194wji su3ru.4ru.4ji3，要用注音鍵盤還原">${esc(L.task)}</textarea>
+      </div>
+      <div class="fld">
+        <label>要做的道具（多樣用頓號或逗號分開，會自動進下面的清單）</label>
+        <input type="text" data-lv="${i}" data-k="prop" value="${esc(L.prop)}" placeholder="例如：黑熊布偶、暗號紙條、注音鍵盤圖">
+      </div>
+    </div>`).join('');
+  renderProps();
+}
+
+$('lvZone').addEventListener('input', e=>{
+  const i = e.target.getAttribute('data-lv');
+  if(i===null) return;
+  levels[Number(i)][e.target.getAttribute('data-k')] = e.target.value;
+  dirty = true;
+  if(e.target.getAttribute('data-k')==='prop') renderProps();
+});
+
+$('lvZone').addEventListener('click', e=>{
+  const d = e.target.getAttribute('data-del');
+  if(d===null) return;
+  levels.splice(Number(d),1); dirty = true; renderLevels();
+});
+
+$('btnAddLv').addEventListener('click', ()=>{
+  if(levels.length >= 10){ note('msg','最多 10 個關卡。'); return; }
+  levels.push(blankLevel()); dirty = true; renderLevels();
+});
+
+function propList(){
+  const out = [];
+  levels.forEach((L,i)=>{
+    String(L.prop||'').split(/[、,，;；]/).map(s=>s.trim()).filter(Boolean)
+      .forEach(p=>out.push({no:i+1, name:p, lv:L.name||('第'+(i+1)+'關')}));
+  });
+  return out;
+}
+
+function renderProps(){
+  const ps = propList();
+  $('propZone').innerHTML = ps.length
+    ? ps.map(p=>`<span class="chip">${p.no}. ${esc(p.name)}</span>`).join('')
+    : '<span class="sub" style="font-size:.85rem;">上面各關填了道具之後，清單會出現在這裡。</span>';
+}
+
+/* ============================================================
+   AI 探長
+   ============================================================ */
+document.addEventListener('click', async e=>{
+  const id = e.target.getAttribute && e.target.getAttribute('data-ai');
+  if(!id) return;
+  const btn = e.target;
+  const input = aiInput(id);
+  if(!input.trim()){ note('msg','探長：要記得填寫內容才能呼叫我喔。'); return; }
+
+  btn.disabled = true;
+  $('sp_'+id).classList.add('show');
+  $('fb_'+id).classList.remove('show');
+  try{
+    const r = await api({action:'ai', group:GROUP, token:TOKEN, stepId:id, input:input, context:aiContext()});
+    const fb = $('fb_'+id);
+    if(!r.ok){
+      fb.className='fb fix show';
+      fb.innerHTML = '<b>溫暖探長：</b>' + esc(r.msg);
+    }else{
+      fb.className = 'fb ' + (r.pass ? 'pass' : 'fix') + ' show';
+      fb.innerHTML = '<b>溫暖探長（' + (r.pass ? '邏輯過關' : '發現盲點') + '）：</b>' + esc(r.feedback);
+    }
+  }catch(err){
+    const fb = $('fb_'+id);
+    fb.className='fb fix show';
+    fb.innerHTML = '<b>溫暖探長：</b>通訊設備卡住了（網路錯誤），請再點擊一次看看。';
+  }finally{
+    btn.disabled = false;
+    $('sp_'+id).classList.remove('show');
+  }
+});
+
+function aiInput(id){
+  const d = data();
+  if(id==='S1') return d.s1;
+  if(id==='S2') return d.s2;
+  if(id==='S3') return d.s3;
+  if(id==='S4') return '線索1：'+d.c1+'\n線索2：'+d.c2;
+  if(id==='S5') return '【其實】'+d.t1+'\n【因為】'+d.t2+'\n【結果】'+d.t3;
+  if(id==='S6') return d.s6;
+  if(id==='V1') return d.v1;
+  if(id==='V2') return levels.filter(L=>(L.name||'').trim()).map((L,i)=>
+      `第${i+1}關「${L.name}」\n　對應故事：${L.story||'（未填）'}\n　①關鍵字：${L.kw||'（未填）'}\n　②呈現方式：${L.form||'（未填）'}\n　③玩家要解：${L.task||'（未填）'}\n　道具：${L.prop||'（未填）'}`
+    ).join('\n');
+  if(id==='V3') return propList().map(p=>`${p.lv}：${p.name}`).join('\n') + '\n備註：' + d.v4;
+  return '';
+}
+
+function aiContext(){
+  const d = data();
+  return [
+    '前置目標議題：' + (d.issue || '未填寫'),
+    '進階困境挑戰：' + (d.dilemma || '未填寫'),
+    '步驟1(情境)：' + (d.s1 || '未填寫'),
+    '步驟2(異常事件)：' + (d.s2 || '未填寫'),
+    '步驟3(任務)：' + (d.s3 || '未填寫'),
+    '步驟4(線索1)：' + (d.c1 || '未填寫'),
+    '步驟4(線索2)：' + (d.c2 || '未填寫'),
+    '步驟5(其實)：' + (d.t1 || '未填寫'),
+    '步驟5(因為)：' + (d.t2 || '未填寫'),
+    '步驟5(結果)：' + (d.t3 || '未填寫'),
+    '步驟6(行動)：' + (d.s6 || '未填寫'),
+    '轉譯(場地)：' + (d.v1 || '未填寫')
+  ].join('\n');
+}
+
+/* ============================================================
+   PDF 匯出
+   原本空白的原因：容器放在 top:-9999px，html2canvas 又帶 scrollY:0，
+   截圖從 y=0 開始，容器在畫面外一萬像素處，所以截到一片空白。
+   改法：蓋一層可見的白底，截完移除。
+   ============================================================ */
+function exHTML(scope){
+  const d = data();
+  const tick = v => (v===true || v==='是') ? '☑' : '☐';
+  let h = `<h1>${esc(CFG?CFG.title:'謎案追蹤')}：解謎劇本企劃</h1>
+    <div class="keep">
+      <p><span class="lbl">案件代號：</span>${esc(d.title)}　<span class="lbl">設計組別：</span>${esc(GNAME||'—')}</p>
+      <p><span class="lbl">探討議題：</span>${esc(d.issue)}</p>
+      <p><span class="lbl">進階道德兩難：</span>${esc(d.dilemma)}</p>
+    </div>
+
+    <h2>第一部　懸念包裝與任務出發</h2>
+    <div class="box keep"><p class="lbl">情境與背景</p><p>${esc(d.s1)||'未填寫'}</p></div>
+    <div class="box keep"><p class="lbl">異常事件（懸念鉤子）</p><p>${esc(d.s2)||'未填寫'}</p></div>
+    <div class="box keep"><p class="lbl">角色任務</p><p>${esc(d.s3)||'未填寫'}</p></div>
+
+    <h2>第二部　線索與真相</h2>
+    <div class="keep">
+      <p><span class="lbl">線索 1：</span>${esc(d.c1)||'未填寫'}</p>
+      <p><span class="lbl">線索 2：</span>${esc(d.c2)||'未填寫'}</p>
+    </div>
+    <div class="box g keep">
+      <p class="lbl">真相大反轉</p>
+      <p><span class="lbl">其實：</span>${esc(d.t1)||'未填寫'}</p>
+      <p><span class="lbl">因為：</span>${esc(d.t2)||'未填寫'}</p>
+      <p><span class="lbl">結果：</span>${esc(d.t3)||'未填寫'}</p>
+    </div>
+    <div class="box keep"><p class="lbl">希望傳遞的行動</p><p>${esc(d.s6)||'未填寫'}</p></div>
+
+    <h2>鄰軌檢察官評量表</h2>
+    <div class="keep">
+      <p>${tick(d.chk1)}　異常事件包裝懸疑，有吸引力</p>
+      <p>${tick(d.chk2)}　真相能完美合理解釋異常事件</p>
+      <p style="margin-top:9px;"><span class="lbl">檢察官修改建議與簽名：</span></p>
+      <p>${esc(d.fb)||'無建議'}</p>
+    </div>`;
+
+  if(scope === 'full'){
+    const ps = propList();
+    h += `<h2>轉譯　把故事變成關卡</h2>
+      <div class="box keep"><p class="lbl">一、場地分析</p><p>${esc(d.v1)||'未填寫'}</p></div>
+      <p class="lbl" style="margin-top:16px;">二、關卡切分（抓關鍵字 → 想呈現方式 → 設計道具謎題）</p>
+      ${levels.filter(L=>(L.name||'').trim()).map((L,i)=>`
+        <div class="box keep" style="border-left-color:#B8457C;">
+          <p class="lbl">第 ${i+1} 關　${esc(L.name)}</p>
+          ${L.story?`<p style="color:#555;font-size:13px;">對應故事：${esc(L.story)}</p>`:''}
+          <table style="margin-top:7px;">
+            <tr><th style="width:92px;">① 關鍵字</th><td>${esc(L.kw)||'—'}</td></tr>
+            <tr><th>② 呈現方式</th><td>${esc(L.form)||'—'}</td></tr>
+            <tr><th>③ 玩家要解</th><td>${esc(L.task)||'—'}</td></tr>
+            <tr><th>　 道具</th><td>${esc(L.prop)||'—'}</td></tr>
+          </table>
+        </div>`).join('') || '<p>尚未切分關卡。</p>'}
+      <p class="lbl" style="margin-top:18px;">三、道具製作清單</p>
+      <table class="keep">
+        <tr><th style="width:38px;">□</th><th style="width:60px;">關卡</th><th>道具</th></tr>
+        ${ps.length ? ps.map(p=>`<tr><td>☐</td><td>第 ${p.no} 關</td><td>${esc(p.name)}</td></tr>`).join('')
+                    : '<tr><td>☐</td><td>—</td><td>尚未填寫道具</td></tr>'}
+      </table>
+      <p style="margin-top:10px;"><span class="lbl">備註：</span>${esc(d.v4)||'無'}</p>`;
+  }
+
+  const now = new Date();
+  h += `<div class="exFoot">${esc(GNAME||'')}　列印時間：${now.getFullYear()}/${now.getMonth()+1}/${now.getDate()} ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}</div>`;
+  return h;
+}
+
+async function doExport(html, filename, btn){
+  const old = btn ? btn.textContent : '';
+  if(btn){ btn.disabled = true; btn.textContent = '產生中…'; }
+
+  const layer = $('exportLayer');
+  const page = document.createElement('div');
+  page.className = 'exPage';
+  page.innerHTML = html;
+  layer.innerHTML = '';
+  layer.appendChild(page);
+  layer.classList.add('on');
+  layer.scrollTop = 0;
+  window.scrollTo(0,0);
+
+  try{
+    if(document.fonts && document.fonts.ready) await document.fonts.ready;
+    await new Promise(r=>setTimeout(r,150));          // 讓版面確實算完
+    await html2pdf().set({
+      margin:[12,10,14,10],
+      filename: filename,
+      image:{type:'jpeg', quality:.95},
+      html2canvas:{
+        scale:2, useCORS:true,
+        backgroundColor:'#ffffff',
+        scrollX:0, scrollY:0,
+        windowWidth: page.scrollWidth,
+        windowHeight: page.scrollHeight
+      },
+      jsPDF:{unit:'mm', format:'a4', orientation:'portrait'},
+      pagebreak:{mode:['css','legacy'], avoid:'.keep'}
+    }).from(page).save();
+  }catch(err){
+    note('msg','PDF 產生失敗，請再試一次。');
+  }finally{
+    layer.classList.remove('on');
+    layer.innerHTML = '';
+    if(btn){ btn.disabled = false; btn.textContent = old; }
+  }
+}
+
+$('btnExport1').addEventListener('click', e => doExport(exHTML('case'), '謎案追蹤_卷宗_'+(data().title||'案件')+'.pdf', e.target));
+
+$('btnExport2').addEventListener('click', async e => {
+  const bad = validate(5);                       // 最後一關沒有「下一關」，必填檢查改在這裡跑
+  if(bad){ note('msg', bad); return; }
+  await flush();
+  await doExport(exHTML('full'), '謎案追蹤_完整企劃_'+(data().title||'案件')+'.pdf', e.target);
+});
+
+/* ============================================================
+   教師後台
+   ============================================================ */
+let T_DATA = null;
+$('btnTGo').addEventListener('click', async ()=>{
+  const p = $('tPass').value.trim();
+  if(!p){ note('tMsg','請輸入教師密碼。'); return; }
+  const r = await api({action:'teacher', pass:p});
+  if(!r.ok){ note('tMsg', r.msg); return; }
+  T_DATA = r.groups;
+  const maxF = 18;
+  $('tList').innerHTML = r.groups.map(g=>{
+    const pct = Math.min(100, Math.round(g.filled / maxF * 100));
+    return `<div class="tRow">
+      <div><b>${esc(g.name)}</b>　<span class="sub">${esc(g.answers.TITLE||'（未命名）')}</span></div>
+      <div style="display:flex;align-items:center;gap:10px;">
+        <div class="bar2"><i style="width:${pct}%"></i></div>
+        <span class="sub" style="font-size:.8rem;">${pct}%</span>
+      </div></div>`;
+  }).join('') || '<p class="sub">目前沒有任何組別。</p>';
+  $('tLogin').style.display='none'; $('tPanel').style.display='block';
+});
+
+$('btnTExport').addEventListener('click', async e=>{
+  if(!T_DATA) return;
+  let h = '<h1>謎案追蹤：全班企劃總覽</h1>';
+  T_DATA.forEach(g=>{
+    const a = g.answers || {};
+    let lv = []; try{ lv = JSON.parse(a.LEVELS||'[]'); }catch(x){}
+    h += `<h2>${esc(g.name)}　${esc(a.TITLE||'（未命名）')}</h2>
+      <div class="keep">
+        <p><span class="lbl">議題：</span>${esc(a.ISSUE||'未填')}</p>
+        <p><span class="lbl">異常事件：</span>${esc(a.S2||'未填')}</p>
+        <p><span class="lbl">真相：</span>${esc(a.T1||'')} ／ ${esc(a.T2||'')} ／ ${esc(a.T3||'')}</p>
+        <p><span class="lbl">場地：</span>${esc(a.V1||'未填')}</p>
+        <p><span class="lbl">關卡數：</span>${lv.filter(L=>(L.name||'').trim()).length}</p>
+      </div>`;
+  });
+  await doExport(h, '謎案追蹤_全班總覽.pdf', e.target);
+});
+
+window.addEventListener('beforeunload', e=>{
+  if(dirty && GROUP){ e.preventDefault(); e.returnValue=''; }
+});
+</script>
+</body>
+</html>
