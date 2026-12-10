@@ -99,8 +99,17 @@ button{font-family:inherit;cursor:pointer;border:none;border-radius:8px;font-wei
 .fb.pass{background:var(--ok-soft);border-color:var(--ok);color:#216B53;}
 .fb.fix{background:var(--warn-soft);border-color:var(--warn);color:#8A571A;}
 .fb b{display:block;margin-bottom:3px;}
+.fb.wait{background:var(--main-soft);border-color:var(--main);color:#204F9C;}
+.fb .stale{display:block;margin-top:7px;padding-top:7px;border-top:1px dashed #D4C39E;
+           font-size:.82rem;color:var(--warn);}
+.fb .sig{display:block;margin-top:6px;font-size:.78rem;opacity:.75;}
+/* 等待探長回覆時跑動的進度條 */
+.prog{height:5px;border-radius:3px;background:#D7E3F7;overflow:hidden;margin-top:9px;}
+.prog i{display:block;height:100%;width:38%;border-radius:3px;background:var(--main);
+        animation:slide 1.15s ease-in-out infinite;}
+@keyframes slide{0%{margin-left:-38%;}100%{margin-left:100%;}}
 .right{display:flex;justify-content:flex-end;gap:8px;margin-top:10px;align-items:center;}
-.spin{display:none;font-size:.82rem;color:var(--ink-soft);}
+.spin{display:none;}   /* 舊的等待文字，已改用回饋區的進度條 */
 .spin.show{display:inline;}
 
 /* 存檔狀態 */
@@ -300,7 +309,7 @@ input.taken,textarea.taken{background:#F2F4F7;color:#8A94A0;border-color:#D7DCE3
           <textarea id="f_S1" placeholder="故事發生在…"></textarea>
           <div class="right">
             <span class="spin" id="sp_S1">探長場勘中…</span>
-            <button class="btn ai sm" data-ai="S1">AI 探長檢核</button>
+            <button class="btn ai sm" data-label="AI 探長檢核" data-ai="S1">AI 探長檢核</button>
           </div>
           <div class="fb" id="fb_S1"></div>
         </div>
@@ -312,7 +321,7 @@ input.taken,textarea.taken{background:#F2F4F7;color:#8A94A0;border-color:#D7DCE3
           <textarea id="f_S2" placeholder="發生了一件…"></textarea>
           <div class="right">
             <span class="spin" id="sp_S2">探長思考中…</span>
-            <button class="btn ai sm" data-ai="S2">AI 探長檢核</button>
+            <button class="btn ai sm" data-label="AI 探長檢核" data-ai="S2">AI 探長檢核</button>
           </div>
           <div class="fb" id="fb_S2"></div>
         </div>
@@ -324,7 +333,7 @@ input.taken,textarea.taken{background:#F2F4F7;color:#8A94A0;border-color:#D7DCE3
           <textarea id="f_S3" placeholder="於是，玩家扮演的＿＿決定…"></textarea>
           <div class="right">
             <span class="spin" id="sp_S3">探長評估任務中…</span>
-            <button class="btn ai sm" data-ai="S3">AI 探長檢核</button>
+            <button class="btn ai sm" data-label="AI 探長檢核" data-ai="S3">AI 探長檢核</button>
           </div>
           <div class="fb" id="fb_S3"></div>
         </div>
@@ -341,7 +350,7 @@ input.taken,textarea.taken{background:#F2F4F7;color:#8A94A0;border-color:#D7DCE3
           <input type="text" id="f_C2" placeholder="線索 2 發現了…（打破了什麼迷思？）">
           <div class="right">
             <span class="spin" id="sp_S4">探長比對證據中…</span>
-            <button class="btn ai sm" data-ai="S4">AI 探長檢驗線索</button>
+            <button class="btn ai sm" data-label="AI 探長檢驗線索" data-ai="S4">AI 探長檢驗線索</button>
           </div>
           <div class="fb" id="fb_S4"></div>
         </div>
@@ -355,7 +364,7 @@ input.taken,textarea.taken{background:#F2F4F7;color:#8A94A0;border-color:#D7DCE3
           <textarea id="f_T3" placeholder="【結果】（導致了發生異常事件的原因）…" style="min-height:60px;"></textarea>
           <div class="right">
             <span class="spin" id="sp_S5">探長驗證動機中…</span>
-            <button class="btn ai sm" data-ai="S5">AI 探長極密審查</button>
+            <button class="btn ai sm" data-label="AI 探長極密審查" data-ai="S5">AI 探長極密審查</button>
           </div>
           <div class="fb" id="fb_S5"></div>
         </div>
@@ -366,7 +375,7 @@ input.taken,textarea.taken{background:#F2F4F7;color:#8A94A0;border-color:#D7DCE3
           <textarea id="f_S6" placeholder="在經過這次的事件之後…"></textarea>
           <div class="right">
             <span class="spin" id="sp_S6">探長評估理念中…</span>
-            <button class="btn ai sm" data-ai="S6">AI 探長檢核</button>
+            <button class="btn ai sm" data-label="AI 探長檢核" data-ai="S6">AI 探長檢核</button>
           </div>
           <div class="fb" id="fb_S6"></div>
         </div>
@@ -405,7 +414,7 @@ input.taken,textarea.taken{background:#F2F4F7;color:#8A94A0;border-color:#D7DCE3
           <textarea id="f_V1" style="min-height:96px;" placeholder="空間 1：圖書館最裡面那一排書架——書架高、光線暗，玩家一進去就相信自己在舊檔案室。&#10;空間 2：…"></textarea>
           <div class="right">
             <span class="spin" id="sp_V1">探長場勘中…</span>
-            <button class="btn ai sm" data-ai="V1">AI 探長檢核</button>
+            <button class="btn ai sm" data-label="AI 探長檢核" data-ai="V1">AI 探長檢核</button>
           </div>
           <div class="fb" id="fb_V1"></div>
         </div>
@@ -434,7 +443,7 @@ input.taken,textarea.taken{background:#F2F4F7;color:#8A94A0;border-color:#D7DCE3
           <div class="right">
             <button class="btn ghost sm" id="btnAddLv">＋ 增加一關</button>
             <span class="spin" id="sp_V2">探長檢查關卡中…</span>
-            <button class="btn ai sm" data-ai="V2">AI 探長檢核關卡</button>
+            <button class="btn ai sm" data-label="AI 探長檢核關卡" data-ai="V2">AI 探長檢核關卡</button>
           </div>
           <div class="fb" id="fb_V2"></div>
         </div>
@@ -446,7 +455,7 @@ input.taken,textarea.taken{background:#F2F4F7;color:#8A94A0;border-color:#D7DCE3
           <textarea id="f_V4" style="margin-top:12px;" placeholder="備註：帳冊由小美做，下週三前完成；上鎖盒子要跟老師借…"></textarea>
           <div class="right">
             <span class="spin" id="sp_V3">探長清點道具中…</span>
-            <button class="btn ai sm" data-ai="V3">AI 探長檢核清單</button>
+            <button class="btn ai sm" data-label="AI 探長檢核清單" data-ai="V3">AI 探長檢核清單</button>
           </div>
           <div class="fb" id="fb_V3"></div>
         </div>
@@ -593,6 +602,8 @@ $('btnLogin').addEventListener('click', async ()=>{
   $('whoami').textContent = GNAME + '　你是「' + LABEL + '」　邊打邊存';
   gotoStep(1);
   paintLocks();
+  paintAiButtons();
+  paintAllFb();
   startSync();
 });
 
@@ -646,6 +657,13 @@ function fillAnswers(a){
     const d = (CFG && CFG.defaultLevels) || 3;
     for(let i=0;i<d;i++) levels.push(blankLevel());
   }
+
+  // 同組別台按過的探長回饋，一進來就帶出來
+  Object.keys(AIFB).forEach(k=>delete AIFB[k]);
+  Object.keys(a).forEach(code=>{
+    if(code.indexOf('AI_') !== 0) return;
+    try{ AIFB[code.slice(3)] = JSON.parse(a[code]); }catch(e){}
+  });
 }
 
 function setVal(el, v){
@@ -753,6 +771,11 @@ async function sync(){
     PEERS = r.peers || [];
 
     (r.values||[]).forEach(v=>{
+      if(v.code.indexOf('AI_') === 0){                           // 別台按出來的探長回饋
+        const id = v.code.slice(3);
+        try{ AIFB[id] = JSON.parse(v.value); paintFb(id); }catch(e){}
+        return;
+      }
       if(HOLD.has(v.code) || PENDING.has(v.code)) return;        // 我正在改的不要被蓋掉
       if(v.code === 'LVN' || /^LV\d+_/.test(v.code)) { applyLevelValue(v.code, v.value); return; }
       const el = elByCode(v.code);
@@ -760,6 +783,8 @@ async function sync(){
     });
     if(r.now) SINCE = r.now;
     paintLocks();
+    paintAiButtons();
+    paintAllFb();
   }catch(e){ /* 網路一下不通沒關係，下一輪再試 */ }
   finally{ syncing = false; }
 }
@@ -882,6 +907,8 @@ function gotoStep(n){
   if(n===4) renderPreview('prevZone');
   if(n===5){ renderPreview('storyZone'); renderLevels(); }
   paintLocks();
+  paintAiButtons();
+  paintAllFb();
   window.scrollTo({top:0, behavior:'smooth'});
 }
 
@@ -1027,34 +1054,96 @@ function renderProps(){
 
 /* ============================================================
    AI 探長
+   回饋存在後端，同組每一台都看得到；同一段同時只能有一台在跑。
    ============================================================ */
+const AIFB = {};          // 步驟 → 後端存的回饋記錄
+let aiRunning = '';       // 這台正在跑哪一段
+
+function aiBtn(id){ return document.querySelector('[data-ai="'+id+'"]'); }
+
+/* 把一筆回饋畫出來。學生後來改過內容的話，標示一下舊回饋可能不算數。 */
+function paintFb(id){
+  const fb = $('fb_'+id); if(!fb) return;
+  if(aiRunning === id){
+    fb.className = 'fb wait show';
+    fb.innerHTML = '<b>探長正在看這一段…</b>通常五秒內回來，先不要重複按。<div class="prog"><i></i></div>';
+    return;
+  }
+  const other = LOCKS['AI_'+id];
+  if(other && other.device !== DEVICE){
+    fb.className = 'fb wait show';
+    fb.innerHTML = '<b>' + esc(other.label) + ' 正在請探長看這一段…</b>結果出來大家都看得到。<div class="prog"><i></i></div>';
+    return;
+  }
+  const r = AIFB[id];
+  if(!r){ fb.className = 'fb'; fb.innerHTML = ''; return; }
+
+  const now = (aiInput(id) || '').trim();
+  const stale = r.src != null && now && now !== String(r.src).trim();
+  const when = r.at ? new Date(r.at).toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit'}) : '';
+
+  fb.className = 'fb ' + (r.pass ? 'pass' : 'fix') + ' show';
+  fb.innerHTML =
+    '<b>溫暖探長（' + (r.pass ? '邏輯過關' : '發現盲點') + '）：</b>' + esc(r.fb) +
+    '<span class="sig">' + (r.by ? esc(r.by) + ' 按的' : '') + (when ? '　' + when : '') + '</span>' +
+    (stale ? '<span class="stale">這段文字在檢查之後又改過了，上面的建議可能不算數，要的話再按一次。</span>' : '');
+}
+
+/* 走畫面上每一個 AI 步驟，不是只走「已經有回饋」的那些。
+   還沒有回饋的步驟也要畫，別台正在跑的時候才看得到提示。 */
+function paintAllFb(){
+  const seen = {};
+  document.querySelectorAll('[data-ai]').forEach(b=>{ seen[b.getAttribute('data-ai')] = 1; });
+  Object.keys(AIFB).forEach(k=>seen[k] = 1);
+  Object.keys(seen).forEach(paintFb);
+}
+
+/* 別台在跑的時候，這一顆按鈕按不下去 */
+function paintAiButtons(){
+  document.querySelectorAll('[data-ai]').forEach(btn=>{
+    const id = btn.getAttribute('data-ai');
+    const other = LOCKS['AI_'+id];
+    const busyElsewhere = other && other.device !== DEVICE;
+    const busyHere = !!aiRunning;
+    btn.disabled = busyElsewhere || busyHere;
+    if(busyElsewhere) btn.textContent = esc(other.label) + ' 檢查中…';
+    else if(aiRunning === id) btn.textContent = '探長檢查中…';
+    else btn.textContent = btn.getAttribute('data-label') || 'AI 探長檢核';
+  });
+}
+
 document.addEventListener('click', async e=>{
   const id = e.target.getAttribute && e.target.getAttribute('data-ai');
   if(!id) return;
   const btn = e.target;
+  if(btn.disabled || aiRunning) return;
+
   const input = aiInput(id);
   if(!input.trim()){ note('msg','探長：要記得填寫內容才能呼叫我喔。'); return; }
 
-  btn.disabled = true;
-  $('sp_'+id).classList.add('show');
-  $('fb_'+id).classList.remove('show');
+  aiRunning = id;
+  paintFb(id); paintAiButtons();
   try{
-    const r = await api({action:'ai', group:GROUP, token:TOKEN, stepId:id, input:input, context:aiContext()});
-    const fb = $('fb_'+id);
-    if(!r.ok){
-      fb.className='fb fix show';
-      fb.innerHTML = '<b>溫暖探長：</b>' + esc(r.msg);
+    const r = await api({action:'ai', group:GROUP, token:TOKEN, stepId:id,
+                         input:input, context:aiContext(), device:DEVICE, label:LABEL});
+    aiRunning = '';
+    if(r.ok){
+      AIFB[id] = r.rec || {pass:r.pass, fb:r.feedback, by:LABEL, at:Date.now(), src:input};
+      paintFb(id);
     }else{
-      fb.className = 'fb ' + (r.pass ? 'pass' : 'fix') + ' show';
-      fb.innerHTML = '<b>溫暖探長（' + (r.pass ? '邏輯過關' : '發現盲點') + '）：</b>' + esc(r.feedback);
+      const fb = $('fb_'+id);
+      fb.className = 'fb fix show';
+      fb.innerHTML = '<b>溫暖探長：</b>' + esc(r.msg || '這次沒有回來，請再試一次。');
+      if(r.busy) setTimeout(sync, 800);        // 別台在跑，馬上同步一次把狀態抓回來
     }
   }catch(err){
+    aiRunning = '';
     const fb = $('fb_'+id);
-    fb.className='fb fix show';
-    fb.innerHTML = '<b>溫暖探長：</b>通訊設備卡住了（網路錯誤），請再點擊一次看看。';
+    fb.className = 'fb fix show';
+    fb.innerHTML = '<b>溫暖探長：</b>網路好像斷了，請再點一次。';
   }finally{
-    btn.disabled = false;
-    $('sp_'+id).classList.remove('show');
+    aiRunning = '';
+    paintAiButtons();
   }
 });
 
